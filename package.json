@@ -1,0 +1,8 @@
+{
+  "name": "nearby-restaurants",
+  "version": "0.1.0",
+  "private": true,
+  "description": "지역명으로 주변 맛집을 지도에 보여주는 프로토타입 (카카오 로컬 API)",
+  "scripts": { "start": "node server.js", "test": "node --test" },
+  "engines": { "node": ">=20" }
+}

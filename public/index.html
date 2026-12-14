@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>주변 맛집 지도</title>
+<style>
+body{margin:0;font-family:system-ui,sans-serif;display:flex;flex-direction:column;height:100vh}
+form{display:flex;gap:8px;padding:10px;border-bottom:1px solid #ddd}
+input{flex:1;padding:8px;font-size:16px}select,button{padding:8px;font-size:16px}
+main{flex:1;display:flex;min-height:0}
+#map{flex:1}#list{width:320px;overflow:auto;border-left:1px solid #ddd;margin:0;padding:0;list-style:none}
+#list li{padding:10px;border-bottom:1px solid #eee;cursor:pointer}#list li:hover{background:#f5f5f5}
+#list small{color:#666;display:block}#msg{padding:10px;color:#b00}
+@media(max-width:700px){main{flex-direction:column}#list{width:auto;height:35%;border-left:0}}
+</style></head><body>
+<form id="f"><input id="q" value="센텀시티역" placeholder="지역/역 이름 (예: 센텀시티역)">
+<select id="r"><option value="500">500m</option><option value="1000" selected>1km</option><option value="2000">2km</option></select>
+<button>맛집 찾기</button></form>
+<div id="msg"></div>
+<main><div id="map"></div><ul id="list"></ul></main>
+<script>
+let map, markers = [], info;
+const $ = (id) => document.getElementById(id);
+async function init() {
+  const { jsKey } = await (await fetch('/api/config')).json();
+  if (!jsKey) { $('msg').textContent = 'KAKAO_JS_KEY가 설정되지 않았습니다 (.env 확인).'; return; }
+  await new Promise((ok, no) => {
+    const s = document.createElement('script');
+    s.src = `//dapi.kakao.com/v2/maps/sdk.js?appkey=${jsKey}&autoload=false`;
+    s.onload = ok; s.onerror = () => no(new Error('카카오 지도 SDK 로드 실패 (JS 키/도메인 등록 확인)'));
+    document.head.appendChild(s);
+  }).catch((e) => { $('msg').textContent = e.message; throw e; });
+  await new Promise((ok) => kakao.maps.load(ok));
+  map = new kakao.maps.Map($('map'), { center: new kakao.maps.LatLng(35.1696, 129.1316), level: 5 });
+  info = new kakao.maps.InfoWindow({ zIndex: 1 });
+}
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function show(p, m) {
+  info.setContent(`<div style="padding:6px;font-size:13px"><b>${esc(p.name)}</b><br>${esc(p.address)}<br>${esc(p.phone)}<br><a href="${esc(p.url)}" target="_blank" rel="noopener">카카오맵에서 보기</a></div>`);
+  info.open(map, m); map.panTo(m.getPosition());
+}
+$('f').onsubmit = async (e) => {
+  e.preventDefault(); $('msg').textContent = '';
+  if (!map) return;
+  const res = await fetch(`/api/places?q=${encodeURIComponent($('q').value)}&radius=${$('r').value}`);
+  const data = await res.json();
+  if (!res.ok) { $('msg').textContent = data.error; return; }
+  markers.forEach((m) => m.setMap(null)); markers = []; $('list').innerHTML = '';
+  if (!data.center) { $('msg').textContent = '해당 지역을 찾지 못했습니다.'; return; }
+  const bounds = new kakao.maps.LatLngBounds();
+  bounds.extend(new kakao.maps.LatLng(data.center.lat, data.center.lng));
+  data.places.forEach((p) => {
+    const pos = new kakao.maps.LatLng(p.lat, p.lng);
+    const m = new kakao.maps.Marker({ map, position: pos }); markers.push(m); bounds.extend(pos);
+    kakao.maps.event.addListener(m, 'click', () => show(p, m));
+    const li = document.createElement('li');
+    li.innerHTML = `<b>${esc(p.name)}</b><small>${esc(p.category.split(' > ').pop())} · ${p.distance ?? '?'}m</small><small>${esc(p.address)}</small>`;
+    li.onclick = () => show(p, m); $('list').appendChild(li);
+  });
+  if (!data.places.length) $('msg').textContent = '반경 내 음식점이 없습니다.';
+  map.setBounds(bounds);
+};
+init().then(() => $('f').requestSubmit());
+</script></body></html>
